@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+*.mp4
+*.webm
+*.bin
+overnight-frames/
+overnight-log.jsonl
+lineage-*.json
+outreach-dashboard.html
+Jackson-Crook-Recursive-Superintelligence.*

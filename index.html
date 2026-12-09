@@ -1,0 +1,1923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neural Matter — Open Ocean Proof of Concept</title>
+  <style>
+    :root {
+      --bg: #02050d;
+      --panel: rgba(5, 11, 22, 0.84);
+      --border: rgba(56, 189, 248, 0.16);
+      --text: #e2f2ff;
+      --muted: #6c8bb0;
+      --accent: #1aff78;
+      --cyan: #38bdf8;
+      --amber: #f59e0b;
+      --danger: #ff3864;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    canvas#canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: grab; }
+    canvas#canvas:active { cursor: grabbing; }
+    canvas#canvas.seed-mode { cursor: crosshair; }
+    .hidden { display: none !important; }
+
+    /* Top-Left Mode Switcher & Telemetry */
+    #hud-left {
+      position: fixed; top: 12px; left: 12px; z-index: 20;
+      display: flex; flex-direction: column; gap: 6px;
+      max-width: min(520px, calc(100vw - 260px));
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 0; padding: 8px 10px;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .mode-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .tab {
+      background: rgba(15, 28, 52, 0.85); border: 1px solid rgba(56, 189, 248, 0.20);
+      color: var(--muted); border-radius: 0; padding: 5px 9px;
+      font-size: 11px; font-weight: 600; cursor: pointer;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+    .tab:hover { color: var(--text); border-color: rgba(56, 189, 248, 0.45); }
+    .tab.active { background: rgba(26, 255, 120, 0.16); border-color: rgba(26, 255, 120, 0.55); color: var(--accent); }
+
+    .stats-row { display: flex; gap: 5px; flex-wrap: wrap; }
+    .pill {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 0; padding: 5px 9px;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      display: flex; flex-direction: column; min-width: 68px;
+    }
+    .pill-lbl { font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .pill-val { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 1px; }
+    .pill-val.accent { color: var(--accent); }
+    .pill-val.cyan { color: var(--cyan); }
+    .pill-val.amber { color: var(--amber); }
+
+    /* Top-Right Playback */
+    #hud-right { position: fixed; top: 12px; right: 12px; z-index: 20; display: flex; gap: 6px; align-items: center; }
+
+    .btn {
+      background: var(--panel); border: 1px solid var(--border);
+      color: var(--text); border-radius: 0; padding: 6px 9px;
+      font-size: 11px; font-weight: 600; cursor: pointer;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      display: inline-flex; align-items: center; gap: 4px;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+    .btn:hover { background: rgba(20, 36, 62, 0.92); border-color: rgba(56, 189, 248, 0.35); }
+    .btn.active { background: rgba(26, 255, 120, 0.16); border-color: rgba(26, 255, 120, 0.55); color: var(--accent); }
+    .btn.amber.active, .btn.amber:hover { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.55); color: var(--amber); }
+    .btn.danger:hover { background: rgba(255, 56, 100, 0.18); border-color: rgba(255, 56, 100, 0.5); color: var(--danger); }
+    .kbd { font-size: 9px; opacity: 0.52; padding: 1px 4px; border-radius: 0; background: rgba(255,255,255,0.08); }
+
+    select#sel-color {
+      background: var(--panel); color: var(--text);
+      border: 1px solid var(--border); border-radius: 0;
+      padding: 6px 8px; font-size: 11px; font-weight: 600; cursor: pointer; outline: none;
+    }
+
+    /* Minimal Bottom Bar */
+    #bottom-bar {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      z-index: 20; display: flex; align-items: center; gap: 8px;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 0; padding: 7px 11px;
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    }
+    .bar-sep { width: 1px; height: 20px; background: rgba(56, 189, 248, 0.16); }
+    .slider-wrap { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+    .slider-wrap input[type="range"] { width: 78px; accent-color: var(--accent); cursor: pointer; }
+    .slider-val { font-variant-numeric: tabular-nums; color: var(--text); min-width: 34px; font-weight: 600; }
+
+    #toast {
+      position: fixed; bottom: 64px; left: 50%; transform: translateX(-50%) translateY(8px);
+      z-index: 30; pointer-events: none;
+      background: rgba(5, 14, 28, 0.92); border: 1px solid rgba(26, 255, 120, 0.38);
+      color: var(--text); font-size: 12px; font-weight: 500;
+      padding: 6px 14px; border-radius: 0; opacity: 0;
+      transition: opacity 0.18s, transform 0.18s;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    #lap-banner {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%) scale(0.92);
+      background: rgba(8, 16, 32, 0.92); border: 1.5px solid rgba(56, 232, 134, 0.55);
+      border-radius: 0; padding: 12px 22px; text-align: center;
+      font-size: 16px; font-weight: 700; color: var(--accent);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+      pointer-events: none; opacity: 0; transition: opacity 0.22s, transform 0.22s;
+      z-index: 25;
+    }
+    #lap-banner.show { opacity: 1; transform: translateX(-50%) scale(1); }
+    #lap-banner.warn { border-color: rgba(255, 198, 72, 0.5); color: var(--amber); }
+    #lap-banner .sub-line { font-size: 11px; font-weight: 500; color: var(--muted); margin-top: 3px; }
+
+    #extinct-overlay {
+      position: fixed; inset: 0; z-index: 28; pointer-events: none;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle, rgba(0,0,0,0.18) 20%, rgba(0,0,0,0.68) 100%);
+      opacity: 0; transition: opacity 0.45s ease;
+    }
+    #extinct-overlay.show { opacity: 1; }
+    .extinct-band {
+      width: 100%; padding: 26px 16px 22px; text-align: center;
+      background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.78) 18%, rgba(0,0,0,0.78) 82%, rgba(0,0,0,0) 100%);
+      transform: scale(1.12); transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    #extinct-overlay.show .extinct-band { transform: scale(1); }
+    .extinct-title {
+      font-family: Impact, 'Arial Black', 'Helvetica Neue', sans-serif;
+      font-size: clamp(56px, 9.5vw, 112px); font-weight: 900;
+      letter-spacing: 0.14em; text-transform: uppercase; line-height: 1;
+      color: #d92626;
+      -webkit-text-stroke: 2px rgba(0, 0, 0, 0.85);
+      text-shadow: 0 6px 28px rgba(0, 0, 0, 0.95), 0 0 42px rgba(217, 38, 38, 0.45);
+    }
+    .extinct-sub {
+      margin-top: 10px; font-size: 13px; font-weight: 700;
+      letter-spacing: 0.24em; text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.78);
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+    }
+
+    .btn.mutating {
+      background: rgba(224, 64, 251, 0.28); border-color: rgba(234, 128, 252, 0.85);
+      color: #f8b4ff; box-shadow: 0 0 18px rgba(224, 64, 251, 0.45);
+    }
+    .btn.feeding {
+      background: rgba(26, 255, 120, 0.24); border-color: rgba(26, 255, 120, 0.85);
+      color: #7dffb3; box-shadow: 0 0 18px rgba(26, 255, 120, 0.40);
+    }
+    .btn.starving {
+      background: rgba(255, 56, 100, 0.26); border-color: rgba(255, 76, 114, 0.85);
+      color: #ff9eb2; box-shadow: 0 0 18px rgba(255, 56, 100, 0.42);
+    }
+
+    #leaderboard {
+      position: fixed; top: 64px; right: 16px; width: 230px; z-index: 10;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 0;
+      padding: 10px 12px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .lb-hdr { display: flex; justify-content: space-between; align-items: center; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .lb-clear { background: none; border: none; color: var(--muted); font-size: 10px; cursor: pointer; padding: 2px 4px; }
+    .lb-clear:hover { color: #ff6b81; }
+    .lb-empty { font-size: 11px; color: var(--muted); padding: 4px 0; }
+    .lb-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 7px; border-radius: 0; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05); font-size: 12px; cursor: pointer; transition: background 0.12s, border-color 0.12s; }
+    .lb-row:hover { background: rgba(255,255,255,0.07); }
+    .lb-row.selected { background: rgba(26, 255, 120, 0.12); border-color: rgba(26, 255, 120, 0.55); }
+    .lb-rank { color: var(--amber); font-weight: 700; font-size: 11px; width: 20px; }
+    .lb-steps { flex: 1; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); }
+    .lb-seed {
+      background: rgba(56, 232, 134, 0.14); border: 1px solid rgba(56, 232, 134, 0.35);
+      color: var(--accent); font-size: 10px; font-weight: 600; border-radius: 0;
+      padding: 3px 8px; cursor: pointer;
+    }
+    .lb-seed:hover { background: rgba(56, 232, 134, 0.28); }
+    .lb-row.selected .lb-seed { background: rgba(26, 255, 120, 0.28); border-color: rgba(26, 255, 120, 0.7); }
+
+    #arena-panel {
+      position: fixed; top: 64px; right: 16px; width: 256px; z-index: 20;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 0;
+      padding: 10px 12px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .arena-tabs { display: flex; gap: 4px; }
+    .arena-tab {
+      flex: 1; background: rgba(15, 28, 52, 0.85); border: 1px solid rgba(56, 189, 248, 0.20);
+      color: var(--muted); border-radius: 0; padding: 5px 6px;
+      font-size: 11px; font-weight: 600; cursor: pointer; text-align: center;
+    }
+    .arena-tab.active { background: rgba(26, 255, 120, 0.16); border-color: rgba(26, 255, 120, 0.55); color: var(--accent); }
+    .arena-phase { font-size: 11px; color: var(--cyan); font-weight: 600; }
+    .arena-action {
+      width: 100%; background: rgba(26, 255, 120, 0.16); border: 1px solid rgba(26, 255, 120, 0.5);
+      color: var(--accent); border-radius: 0; padding: 7px 10px;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .arena-action:hover { background: rgba(26, 255, 120, 0.28); }
+    .arena-action.warn { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.5); color: var(--amber); }
+
+    #aquarium-panel {
+      position: fixed; top: 64px; right: 16px; width: 256px; z-index: 20;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 0;
+      padding: 10px 12px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .brush-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .brush-btn {
+      background: rgba(15, 28, 52, 0.85); border: 1px solid rgba(56, 189, 248, 0.20);
+      color: var(--muted); border-radius: 0; padding: 6px 4px;
+      font-size: 10px; font-weight: 600; cursor: pointer; text-align: center;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+    .brush-btn:hover { color: var(--text); border-color: rgba(56, 189, 248, 0.45); }
+    .brush-btn.active { background: rgba(26, 255, 120, 0.16); border-color: rgba(26, 255, 120, 0.65); color: var(--accent); }
+    .brush-btn.sun.active { background: rgba(253, 224, 71, 0.18); border-color: rgba(253, 224, 71, 0.7); color: #fde047; }
+    .brush-btn.scent-pos.active { background: rgba(26, 255, 120, 0.18); border-color: rgba(26, 255, 120, 0.7); color: #4ade80; }
+    .brush-btn.scent-neg.active { background: rgba(255, 56, 100, 0.20); border-color: rgba(255, 56, 100, 0.7); color: #fb7185; }
+    .brush-btn.uv.active { background: rgba(192, 132, 252, 0.20); border-color: rgba(192, 132, 252, 0.7); color: #c084fc; }
+    .aqua-hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
+
+    #error { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(2, 5, 13, 0.92); z-index: 100; padding: 24px; }
+    #error-box { max-width: 520px; background: #0a1428; border: 1px solid rgba(255, 56, 100, 0.45); border-radius: 0; padding: 20px; }
+    #error-box h2 { color: #ff5c7a; margin-bottom: 8px; font-size: 16px; }
+    #error-box pre { color: var(--muted); white-space: pre-wrap; font-size: 12px; line-height: 1.5; }
+
+    /* First-Time Minigame Intro Modal */
+    #intro-modal {
+      position: fixed; inset: 0; z-index: 60;
+      display: none; align-items: center; justify-content: center;
+      background: rgba(2, 5, 13, 0.72);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      padding: 20px;
+    }
+    #intro-modal.show { display: flex; }
+    .modal-card {
+      width: min(460px, 100%);
+      background: rgba(6, 13, 26, 0.96);
+      border: 1px solid rgba(56, 189, 248, 0.34);
+      border-radius: 0; padding: 20px 22px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal-kicker {
+      font-size: 10px; font-weight: 700; letter-spacing: 0.14em;
+      text-transform: uppercase; color: var(--cyan);
+    }
+    .modal-title { font-size: 20px; font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
+    .modal-desc { font-size: 13px; line-height: 1.55; color: #b5cde6; }
+    .modal-list {
+      list-style: none; display: flex; flex-direction: column; gap: 7px;
+      padding: 10px 12px; background: rgba(15, 28, 52, 0.55);
+      border: 1px solid rgba(56, 189, 248, 0.14);
+    }
+    .modal-list li {
+      font-size: 12px; line-height: 1.45; color: var(--text);
+      display: flex; gap: 8px; align-items: baseline;
+    }
+    .modal-list li .m-key {
+      flex: 0 0 auto; font-size: 10px; font-weight: 700;
+      color: var(--accent); background: rgba(26, 255, 120, 0.12);
+      border: 1px solid rgba(26, 255, 120, 0.32); padding: 1px 6px;
+      min-width: 66px; text-align: center;
+    }
+    .modal-tip { font-size: 11px; color: var(--muted); line-height: 1.45; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+    .modal-cta {
+      background: rgba(26, 255, 120, 0.18); border: 1px solid rgba(26, 255, 120, 0.65);
+      color: var(--accent); border-radius: 0; padding: 8px 18px;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+      transition: background 0.12s;
+    }
+    .modal-cta:hover { background: rgba(26, 255, 120, 0.30); }
+
+    /* World-tracked zone labels for Happy Aquarium */
+    .zone-label {
+      position: fixed; z-index: 8; pointer-events: none;
+      transform: translate(-50%, -100%);
+      font-size: 10px; font-weight: 700; letter-spacing: 0.14em;
+      text-transform: uppercase; white-space: nowrap;
+      padding: 3px 8px; border-radius: 0;
+      background: rgba(5, 11, 22, 0.65);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    }
+    .zone-label.bright {
+      color: #fde047; border: 1px solid rgba(253, 224, 71, 0.38);
+      text-shadow: 0 0 10px rgba(253, 224, 71, 0.35);
+    }
+    .zone-label.dim {
+      color: #c084fc; border: 1px solid rgba(192, 132, 252, 0.38);
+      text-shadow: 0 0 10px rgba(192, 132, 252, 0.35);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="hud-left">
+    <div class="card">
+      <div class="mode-tabs">
+        <button class="tab active" data-mode="sunbeam">1 · Sun Surfer</button>
+        <button class="tab" data-mode="niches">2 · Happy Aquarium</button>
+        <button class="tab" data-mode="armsrace">3 · Deathmatch Arena</button>
+      </div>
+    </div>
+
+    <div class="stats-row">
+      <div class="pill mode-sunbeam">
+        <span class="pill-lbl">Steps</span>
+        <span class="pill-val cyan" id="st-steps">0</span>
+      </div>
+      <div class="pill mode-sunbeam">
+        <span class="pill-lbl">Orbit</span>
+        <span class="pill-val accent" id="st-lap">0%</span>
+      </div>
+      <div class="pill mode-sunbeam">
+        <span class="pill-lbl">Best</span>
+        <span class="pill-val amber" id="st-best">—</span>
+      </div>
+      <div class="pill mode-armsrace hidden">
+        <span class="pill-lbl">Unity</span>
+        <span class="pill-val accent" id="st-unity">—</span>
+      </div>
+      <div class="pill mode-armsrace hidden">
+        <span class="pill-lbl">Round</span>
+        <span class="pill-val cyan" id="st-round">1</span>
+      </div>
+      <div class="pill">
+        <span class="pill-lbl">Alive</span>
+        <span class="pill-val accent" id="st-alive">—</span>
+      </div>
+      <div class="pill mode-armsrace hidden">
+        <span class="pill-lbl">Bonds</span>
+        <span class="pill-val amber" id="st-bonds">—</span>
+      </div>
+      <div class="pill mode-niches hidden">
+        <span class="pill-lbl">Orgs</span>
+        <span class="pill-val cyan" id="st-orgs">—</span>
+      </div>
+      <div class="pill mode-niches hidden">
+        <span class="pill-lbl">Species</span>
+        <span class="pill-val" id="st-species">—</span>
+      </div>
+      <div class="pill mode-niches hidden">
+        <span class="pill-lbl">Bright / Dim</span>
+        <span class="pill-val amber" id="st-split">—</span>
+      </div>
+      <div class="pill mode-niches hidden">
+        <span class="pill-lbl">Largest</span>
+        <span class="pill-val" id="st-largest">—</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="hud-right">
+    <button class="btn active" id="btn-play" title="Play / Pause (P)">Pause <span class="kbd">P</span></button>
+    <button class="btn amber" id="btn-turbo" title="Adaptive Turbo speed (T)">Turbo <span class="kbd">T</span></button>
+    <select id="sel-color" title="Color visualization mode">
+      <option value="0" selected>Genome</option>
+      <option value="1">Firing</option>
+      <option value="2">Energy</option>
+      <option value="3">Fate</option>
+    </select>
+    <button class="btn danger" id="btn-reset" title="Re-seed current mode">Reset</button>
+    <button class="btn" id="btn-help" title="How to play this mode (?)">?</button>
+  </div>
+
+  <div id="leaderboard" class="mode-sunbeam">
+    <div class="lb-hdr">
+      <span>Genome Leaderboard</span>
+      <button class="lb-clear hidden" id="btn-lb-clear" title="Clear leaderboard">Clear</button>
+    </div>
+    <div id="lb-list"></div>
+  </div>
+
+  <div id="arena-panel" class="mode-armsrace hidden">
+    <div class="lb-hdr">
+      <span>Deathmatch Arena</span>
+      <button class="lb-clear hidden" id="btn-roster-clear" title="Clear fighter roster">Clear</button>
+    </div>
+    <div class="arena-tabs">
+      <button class="arena-tab active" data-amode="training">Training</button>
+      <button class="arena-tab" data-amode="battle">Battle</button>
+      <button class="arena-tab" data-amode="auto">Auto</button>
+    </div>
+    <div class="arena-phase" id="arena-phase">Manual training · Reach 90% unity to win</div>
+    <button class="arena-action hidden" id="btn-arena-go">Start Battle</button>
+    <div class="lb-hdr" style="margin-top:2px;">
+      <span id="roster-hdr">Saved Fighters</span>
+    </div>
+    <div id="roster-list"></div>
+  </div>
+
+  <div id="aquarium-panel" class="mode-niches hidden">
+    <div class="lb-hdr">
+      <span>Happy Aquarium</span>
+    </div>
+    <div class="arena-tabs">
+      <button class="arena-tab active" data-aqmode="preset">Preset</button>
+      <button class="arena-tab" data-aqmode="custom">Build Your Own</button>
+    </div>
+    <div class="aqua-hint" id="aqua-preset-hint">Bright Shallows (left) vs Dim Scented Depths with chemical vents (right).</div>
+    <div id="aqua-builder" class="hidden" style="display:flex; flex-direction:column; gap:8px;">
+      <div class="brush-grid">
+        <button class="brush-btn active" data-brush="pan">Pan</button>
+        <button class="brush-btn" data-brush="seed">Seed</button>
+        <button class="brush-btn" data-brush="wall">Wall</button>
+        <button class="brush-btn sun" data-brush="lamp">Sun</button>
+        <button class="brush-btn" data-brush="shadow">Shadow</button>
+        <button class="brush-btn scent-pos" data-brush="scentPos">Scent +</button>
+        <button class="brush-btn scent-neg" data-brush="scentNeg">Scent −</button>
+        <button class="brush-btn uv" data-brush="uv">UV</button>
+        <button class="brush-btn" data-brush="erase">Erase</button>
+      </div>
+      <div class="slider-wrap" style="justify-content:space-between;">
+        <span>Brush</span>
+        <input type="range" id="sl-brush-size" min="0.02" max="0.14" step="0.005" value="0.06" style="flex:1;" />
+        <span class="slider-val" id="val-brush-size">0.06</span>
+      </div>
+      <button class="arena-action warn" id="btn-aqua-clear">Clear Painted Terrain</button>
+      <div class="aqua-hint">Left-drag to paint · Right-drag to pan</div>
+    </div>
+  </div>
+
+  <div id="bottom-bar">
+    <button class="btn" id="btn-seed" title="Wipe, reset step counter, and seed with the selected genome (Space)">Seed <span class="kbd">Space</span></button>
+    <button class="btn mode-sunbeam" id="btn-sun-left" title="Hold (or ← arrow) to move sun backward">Sun <span class="kbd">←</span></button>
+    <button class="btn mode-sunbeam" id="btn-sun-right" title="Hold (or → arrow) to move sun forward">Sun <span class="kbd">→</span></button>
+    <button class="btn mode-niches hidden" id="btn-paint" title="Toggle click-and-drag seeding in the aquarium (C)">Paint <span class="kbd">C</span></button>
+    <div class="slider-wrap mode-niches hidden" title="Aquarium sunlight (left is brighter than right)">
+      <span>Light</span>
+      <input type="range" id="sl-aqua-sun" min="0.06" max="0.50" step="0.01" value="0.22" />
+      <span class="slider-val" id="val-aqua-sun">0.22</span>
+    </div>
+    <button class="btn mode-armsrace hidden" id="btn-feed" title="Hold (or → arrow) to flood the arena with energy">Feed <span class="kbd">→</span></button>
+    <button class="btn mode-armsrace hidden" id="btn-starve" title="Hold (or ← arrow) to cut the lights and force predation">Starve <span class="kbd">←</span></button>
+    <button class="btn mode-armsrace hidden" id="btn-expand" title="Hold (or ↑ arrow) to enlarge the arena circle">Expand <span class="kbd">↑</span></button>
+    <button class="btn mode-armsrace hidden" id="btn-shrink" title="Hold (or ↓ arrow) to shrink the arena circle">Shrink <span class="kbd">↓</span></button>
+    <div class="slider-wrap mode-armsrace hidden" title="Constant arena sunlight">
+      <span>Light</span>
+      <input type="range" id="sl-arena-sun" min="0.05" max="0.90" step="0.01" value="0.30" />
+      <span class="slider-val" id="val-arena-sun">0.30</span>
+    </div>
+    <button class="btn" id="btn-mutate" title="Hold (or hold ↑ arrow) to mutate — 0 mutation when released">Mutate! <span class="kbd">↑</span></button>
+  </div>
+
+  <div id="zone-bright" class="zone-label bright mode-niches hidden">☀ Bright Shallows</div>
+  <div id="zone-dim" class="zone-label dim mode-niches hidden">✦ Dim Scented Depths</div>
+
+  <div id="toast"></div>
+  <div id="lap-banner"></div>
+  <div id="extinct-overlay">
+    <div class="extinct-band">
+      <div class="extinct-title">EXTINCT</div>
+      <div class="extinct-sub" id="extinct-sub">Press Space to Reseed</div>
+    </div>
+  </div>
+
+  <div id="intro-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-kicker" id="modal-kicker">MINIGAME</div>
+      <div class="modal-title" id="modal-title">Title</div>
+      <div class="modal-desc" id="modal-desc"></div>
+      <ul class="modal-list" id="modal-list"></ul>
+      <div class="modal-tip" id="modal-tip"></div>
+      <div class="modal-actions">
+        <button class="modal-cta" id="btn-modal-go">Start Playing</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="error">
+    <div id="error-box">
+      <h2>WebGPU Error</h2>
+      <pre id="error-msg"></pre>
+    </div>
+  </div>
+
+  <script type="module">
+    import { GRID_SIZE } from './shaders.js?v=12f';
+    import { NeuralMatterSim } from './sim.js?v=12f';
+
+    const canvas = document.getElementById('canvas');
+    const sim = new NeuralMatterSim(canvas);
+    window.sim = sim;
+
+    function showError(msg) {
+      document.getElementById('error').style.display = 'flex';
+      document.getElementById('error-msg').textContent = msg;
+    }
+    sim.onError = showError;
+
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    }
+
+    const MODES = {
+      sunbeam: {
+        name: '1 · Sun Surfer',
+        sub: 'Lead your colony 360° as fast as possible! ←/→ move sun · Hold ↑ Mutate! · Space = random seed.',
+        sun: 0.30,
+        zoom: 1.75,
+      },
+      niches: {
+        name: '2 · Happy Aquarium',
+        sub: 'Two-niche ecosystem: Bright Shallows (left) vs Dim Scented Depths (right).',
+        sun: 0.22,
+        zoom: 1.04,
+      },
+      armsrace: {
+        name: '3 · Deathmatch Arena',
+        sub: 'Closed-basin arena. Hold Feed (→) / Starve (←) · ↑/↓ resize arena · Hold Space = Mutate!',
+        sun: 0.105,
+        zoom: 1.45,
+      },
+    };
+
+    const MODE_MODALS = {
+      sunbeam: {
+        kicker: 'Minigame 1 of 3',
+        title: 'Sun Surfer',
+        desc: 'Herd a colony of evolving organisms a full 360° around the orbit as fast as possible. Move the sunbeam slowly enough that cells can follow and multiply—too fast and they starve.',
+        controls: [
+          ['← / →', 'Move the sunbeam around the ring (or hold the Sun buttons)'],
+          ['Hold ↑', 'Boost mutation rate to evolve faster swimmers'],
+          ['Space', 'Wipe and reseed with a random genome (or pick a saved winner on the right)'],
+        ],
+        tip: 'Tip: Completing a full orbit saves your winning genome to the leaderboard so you can race it again.',
+      },
+      niches: {
+        kicker: 'Minigame 2 of 3',
+        title: 'Happy Aquarium',
+        desc: 'Watch species diverge across different environments. Start in the Preset two-niche tank (Bright Shallows vs Dim Scented Depths), or switch to Build Your Own to paint walls, sun oases, shadows, scent vents, and UV zones.',
+        controls: [
+          ['Preset / Build', 'Switch modes in the top-right panel to use terrain & scent brushes'],
+          ['Space', 'Drop a fresh clonal species into the tank without wiping existing life'],
+          ['Hold ↑', 'Trigger a burst of rapid mutation · Use Light slider to tune energy'],
+        ],
+        tip: 'Tip: Drag to pan (or right-drag while painting), scroll to zoom, and switch Genome / Firing / Energy / Fate to inspect tissues.',
+      },
+      armsrace: {
+        kicker: 'Minigame 3 of 3',
+        title: 'Deathmatch Arena',
+        desc: 'Breed predatory champions in a shrinking petri dish. Train a single lineage to 90% dominance, pit saved fighters head-to-head in Battle, or let Auto run endless King-of-the-Hill tournaments.',
+        controls: [
+          ['← / →', 'Starve (force predation) or Feed (boom) during Training'],
+          ['↑ / ↓', 'Expand or shrink the arena walls (or use WASD)'],
+          ['Hold Space', 'Mutate! · Switch Training / Battle / Auto in the top-right panel'],
+        ],
+        tip: 'Tip: In Battle and Auto, the dish shrinks over time to force a final brawl—every winner is saved to your Fighter Roster.',
+      },
+    };
+
+    const SEEN_MODAL_KEY = 'neuralMatter_seenModals_v1';
+    let seenModals = {};
+    try { seenModals = JSON.parse(localStorage.getItem(SEEN_MODAL_KEY) || '{}') || {}; } catch { seenModals = {}; }
+    let modalOpen = false;
+    let modalPausedBefore = false;
+
+    const introModal = document.getElementById('intro-modal');
+    const modalKicker = document.getElementById('modal-kicker');
+    const modalTitle = document.getElementById('modal-title');
+    const modalDesc = document.getElementById('modal-desc');
+    const modalList = document.getElementById('modal-list');
+    const modalTip = document.getElementById('modal-tip');
+    const btnModalGo = document.getElementById('btn-modal-go');
+    const btnHelp = document.getElementById('btn-help');
+
+    function openModeModal(mode) {
+      const info = MODE_MODALS[mode];
+      if (!info) return;
+      if (!modalOpen) modalPausedBefore = sim.paused;
+      modalOpen = true;
+      sim.paused = true;
+      updatePlayBtn();
+      modalKicker.textContent = info.kicker;
+      modalTitle.textContent = info.title;
+      modalDesc.textContent = info.desc;
+      modalList.innerHTML = info.controls
+        .map(([k, txt]) => `<li><span class="m-key">${k}</span><span>${txt}</span></li>`)
+        .join('');
+      modalTip.textContent = info.tip;
+      introModal.classList.add('show');
+    }
+    function closeModeModal() {
+      if (!modalOpen) return;
+      modalOpen = false;
+      introModal.classList.remove('show');
+      seenModals[currentMode] = true;
+      try { localStorage.setItem(SEEN_MODAL_KEY, JSON.stringify(seenModals)); } catch {}
+      sim.paused = false;
+      updatePlayBtn();
+    }
+    function maybeShowModeModal(mode) {
+      if (!seenModals[mode]) openModeModal(mode);
+    }
+    btnModalGo.addEventListener('click', closeModeModal);
+    introModal.addEventListener('click', (e) => { if (e.target === introModal) closeModeModal(); });
+    btnHelp.addEventListener('click', () => openModeModal(currentMode));
+
+    let currentMode = 'sunbeam';
+    let turbo = true;
+    let seedTool = false;
+
+    // Timed 360° Lap Challenge state
+    let runSteps = 0;
+    let lapStartSteps = 0;
+    let lapCount = 1;
+    let runActive = false;
+    let runEpoch = 0;
+    let comAngleUnwrapped = 0;
+    let lastComAng = 0;
+    let maxComAngle = 0;
+    let bannerTimer = null;
+    let bestSteps = Number(localStorage.getItem('neuralMatter_bestLapSteps') || '0') || null;
+    const LB_KEY = 'neuralMatter_leaderboard_v1';
+    let leaderboard = [];
+    try { leaderboard = JSON.parse(localStorage.getItem(LB_KEY) || '[]') || []; } catch { leaderboard = []; }
+    let selectedSeedTs = null; // null = Random, otherwise entry.ts
+    let selectedSeedGenome = null;
+    let selectedSeedLabel = 'Random';
+
+    const lapBanner = document.getElementById('lap-banner');
+    const extinctOverlay = document.getElementById('extinct-overlay');
+    const stSteps = document.getElementById('st-steps');
+    const stLap = document.getElementById('st-lap');
+    const stBest = document.getElementById('st-best');
+    const lbList = document.getElementById('lb-list');
+    const btnLbClear = document.getElementById('btn-lb-clear');
+    if (bestSteps) stBest.textContent = bestSteps.toLocaleString();
+
+    function saveLeaderboard() {
+      try { localStorage.setItem(LB_KEY, JSON.stringify(leaderboard.slice(0, 8))); } catch {}
+    }
+    function selectSeed(entry, idx = -1, launch = true) {
+      if (!entry) {
+        selectedSeedTs = null;
+        selectedSeedGenome = null;
+        selectedSeedLabel = 'Random';
+      } else {
+        selectedSeedTs = entry.ts;
+        selectedSeedGenome = entry.genome;
+        selectedSeedLabel = `#${idx + 1} (${entry.steps.toLocaleString()} steps)`;
+      }
+      renderLeaderboard();
+      if (launch) startLapRun(false);
+    }
+    function renderLeaderboard() {
+      btnLbClear.classList.toggle('hidden', leaderboard.length === 0);
+      lbList.innerHTML = '';
+
+      // Random option always on top
+      const randRow = document.createElement('div');
+      randRow.className = 'lb-row' + (selectedSeedGenome === null ? ' selected' : '');
+      randRow.innerHTML = `<span class="lb-rank">🎲</span><span class="lb-steps">Random</span>`;
+      const rb = document.createElement('button');
+      rb.className = 'lb-seed';
+      rb.textContent = selectedSeedGenome === null ? 'Active' : 'Select';
+      randRow.appendChild(rb);
+      randRow.addEventListener('click', () => selectSeed(null, -1, true));
+      lbList.appendChild(randRow);
+
+      if (leaderboard.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'lb-empty';
+        empty.textContent = 'Complete a 360° lap to save its median genome.';
+        lbList.appendChild(empty);
+        return;
+      }
+      leaderboard.slice(0, 8).forEach((entry, idx) => {
+        const isSel = selectedSeedGenome !== null && selectedSeedTs === entry.ts;
+        const row = document.createElement('div');
+        row.className = 'lb-row' + (isSel ? ' selected' : '');
+        row.innerHTML = `<span class="lb-rank">#${idx + 1}</span><span class="lb-steps">${entry.steps.toLocaleString()}</span>`;
+        const b = document.createElement('button');
+        b.className = 'lb-seed';
+        b.textContent = isSel ? 'Active' : 'Seed';
+        b.title = `Select & seed with #${idx + 1} champion genome`;
+        row.appendChild(b);
+        row.addEventListener('click', () => selectSeed(entry, idx, true));
+        lbList.appendChild(row);
+      });
+    }
+    btnLbClear.addEventListener('click', () => {
+      leaderboard = [];
+      bestSteps = null;
+      selectedSeedTs = null;
+      selectedSeedGenome = null;
+      selectedSeedLabel = 'Random';
+      localStorage.removeItem(LB_KEY);
+      localStorage.removeItem('neuralMatter_bestLapSteps');
+      stBest.textContent = '—';
+      renderLeaderboard();
+    });
+    renderLeaderboard();
+
+    function showBanner(title, sub = '', warn = false, autoHideMs = 0) {
+      clearTimeout(bannerTimer);
+      lapBanner.innerHTML = `${title}${sub ? `<div class="sub-line">${sub}</div>` : ''}`;
+      lapBanner.classList.toggle('warn', warn);
+      lapBanner.classList.add('show');
+      if (autoHideMs > 0) {
+        bannerTimer = setTimeout(() => lapBanner.classList.remove('show'), autoHideMs);
+      }
+    }
+    function hideBanner() { clearTimeout(bannerTimer); lapBanner.classList.remove('show'); extinctOverlay.classList.remove('show'); }
+    function showExtinct() {
+      clearTimeout(bannerTimer);
+      lapBanner.classList.remove('show');
+      document.getElementById('extinct-sub').textContent =
+        currentMode === 'armsrace' ? 'Click Start Battle to Retry' : 'Press Space to Reseed';
+      extinctOverlay.classList.add('show');
+    }
+
+    const btnPlay = document.getElementById('btn-play');
+    const btnTurbo = document.getElementById('btn-turbo');
+    const btnSeed = document.getElementById('btn-seed');
+    const btnSunLeft = document.getElementById('btn-sun-left');
+    const btnSunRight = document.getElementById('btn-sun-right');
+    const btnPaint = document.getElementById('btn-paint');
+    const slAquaSun = document.getElementById('sl-aqua-sun');
+    const valAquaSun = document.getElementById('val-aqua-sun');
+    let aquariumSun = Number(slAquaSun.value);
+    slAquaSun.addEventListener('input', (e) => {
+      aquariumSun = Number(e.target.value);
+      valAquaSun.textContent = aquariumSun.toFixed(2);
+      if (currentMode === 'niches') sim.config.sunAbundance = aquariumSun;
+    });
+    function setSeedTool(on) {
+      seedTool = on;
+      btnPaint.classList.toggle('active', on);
+      canvas.classList.toggle('seed-mode', on);
+    }
+    btnPaint.addEventListener('click', () => setSeedTool(!seedTool));
+    const btnFeed = document.getElementById('btn-feed');
+    const btnStarve = document.getElementById('btn-starve');
+    const btnExpand = document.getElementById('btn-expand');
+    const btnShrink = document.getElementById('btn-shrink');
+    const slArenaSun = document.getElementById('sl-arena-sun');
+    const valArenaSun = document.getElementById('val-arena-sun');
+    const btnMutate = document.getElementById('btn-mutate');
+    let arenaBaseSun = Number(slArenaSun.value);
+    slArenaSun.addEventListener('input', (e) => {
+      arenaBaseSun = Number(e.target.value);
+      valArenaSun.textContent = arenaBaseSun.toFixed(2);
+      if (currentMode === 'armsrace' && !feedHeld && !starveHeld) {
+        sim.config.sunAbundance = arenaBaseSun;
+      }
+    });
+    const selColor = document.getElementById('sel-color');
+
+    // ---- Deathmatch Arena (Training / Battle / Auto) State & Roster ----
+    const ROSTER_KEY = 'neuralMatter_arenaRoster_v1';
+    let arenaRoster = [];
+    try { arenaRoster = JSON.parse(localStorage.getItem(ROSTER_KEY) || '[]') || []; } catch { arenaRoster = []; }
+    let arenaSubMode = 'training'; // 'training' | 'battle' | 'auto'
+    let arenaRound = 1;
+    let arenaSteps = 0;
+    let arenaMatchActive = false;
+    let arenaEpoch = 0;
+    let battleSelectedIds = new Set(); // selected fighter IDs for Battle mode (up to 4)
+    let battleEntrants = []; // [{ id, name, genome }]
+    let autoChampion = null; // reigning Auto mode champion genome
+    let lastStandingMedoid = null; // last bonded organism alive as storm closes to 0
+    let lastUnityCheckTime = -999;
+
+    const stUnity = document.getElementById('st-unity');
+    const stRound = document.getElementById('st-round');
+    const arenaPhaseEl = document.getElementById('arena-phase');
+    const btnArenaGo = document.getElementById('btn-arena-go');
+    const rosterHdr = document.getElementById('roster-hdr');
+    const rosterList = document.getElementById('roster-list');
+    const btnRosterClear = document.getElementById('btn-roster-clear');
+
+    function saveRoster() {
+      try { localStorage.setItem(ROSTER_KEY, JSON.stringify(arenaRoster.slice(0, 10))); } catch {}
+    }
+    function genomeDist(a, b) {
+      let s = 0;
+      for (let m = 0; m < 180; m++) s += Math.abs(a[m] - b[m]);
+      return s / 180;
+    }
+    function addOrUpdateFighter(genome, namePrefix = 'Fighter', winInc = 1) {
+      // Only merge if truly the same clonal lineage (< 0.06 mean abs diff); mutants & new species get their own entry!
+      for (const f of arenaRoster) {
+        if (genomeDist(f.genome, genome) < 0.06) {
+          f.wins = (f.wins || 0) + winInc;
+          f.genome = genome;
+          arenaRoster.sort((a, b) => (b.wins || 0) - (a.wins || 0));
+          saveRoster();
+          renderRoster();
+          return f;
+        }
+      }
+      const id = Date.now() + Math.floor(Math.random() * 1000);
+      const maxNum = arenaRoster.reduce((mx, f) => {
+        const m = String(f.name || '').match(/#(\d+)$/);
+        return m ? Math.max(mx, Number(m[1])) : mx;
+      }, 0);
+      const fighter = { id, name: `${namePrefix} #${maxNum + 1}`, wins: winInc, genome };
+      arenaRoster.unshift(fighter);
+      arenaRoster.sort((a, b) => (b.wins || 0) - (a.wins || 0));
+      arenaRoster = arenaRoster.slice(0, 10);
+      saveRoster();
+      renderRoster();
+      return fighter;
+    }
+    function renderRoster() {
+      btnRosterClear.classList.toggle('hidden', arenaRoster.length === 0);
+      rosterHdr.textContent = arenaSubMode === 'battle'
+        ? `Pick Fighters (${battleSelectedIds.size}/4)`
+        : 'Saved Fighters';
+      rosterList.innerHTML = '';
+      if (arenaRoster.length === 0) {
+        rosterList.innerHTML = '<div class="lb-empty">Win a Training, Battle, or Auto round to save fighters here.</div>';
+        return;
+      }
+      arenaRoster.forEach((f) => {
+        const isSel = arenaSubMode === 'battle' && battleSelectedIds.has(f.id);
+        const row = document.createElement('div');
+        row.className = 'lb-row' + (isSel ? ' selected' : '');
+        row.innerHTML = `<span class="lb-rank">${f.wins || 0}W</span><span class="lb-steps">${f.name}</span>`;
+        const b = document.createElement('button');
+        b.className = 'lb-seed';
+        b.textContent = arenaSubMode === 'battle' ? (isSel ? 'Picked' : 'Pick') : 'Seed';
+        row.appendChild(b);
+        row.addEventListener('click', () => {
+          if (arenaSubMode === 'battle') {
+            if (battleSelectedIds.has(f.id)) battleSelectedIds.delete(f.id);
+            else if (battleSelectedIds.size < 4) battleSelectedIds.add(f.id);
+            renderRoster();
+          } else {
+            hideBanner();
+            if (sim.stats.alive === 0) {
+              sim.config.initialCount = 0;
+              sim.reset();
+              sim.uploadEnv(buildEnv('armsrace'));
+            }
+            seedGenomeAt(f.genome, 0.5, 0.5, arenaRadius * 0.55, 120, 0);
+            arenaSteps = 0;
+            arenaMatchActive = true;
+            showToast(`Seeded ${f.name} into arena`);
+          }
+        });
+        rosterList.appendChild(row);
+      });
+    }
+    btnRosterClear.addEventListener('click', () => {
+      arenaRoster = [];
+      battleSelectedIds.clear();
+      autoChampion = null;
+      localStorage.removeItem(ROSTER_KEY);
+      renderRoster();
+    });
+    renderRoster();
+
+    let aquariumSubMode = 'preset'; // 'preset' | 'custom'
+    let activeBrush = 'pan'; // 'pan' | 'seed' | 'wall' | 'lamp' | 'shadow' | 'scentPos' | 'scentNeg' | 'uv' | 'erase'
+    let brushRadius = 0.06;
+    const aquaPresetHint = document.getElementById('aqua-preset-hint');
+    const aquaBuilder = document.getElementById('aqua-builder');
+    const slBrushSize = document.getElementById('sl-brush-size');
+    const valBrushSize = document.getElementById('val-brush-size');
+    const btnAquaClear = document.getElementById('btn-aqua-clear');
+    const zoneBrightEl = document.getElementById('zone-bright');
+    const zoneDimEl = document.getElementById('zone-dim');
+
+    function setActiveBrush(tool) {
+      activeBrush = tool;
+      document.querySelectorAll('.brush-btn').forEach((b) => b.classList.toggle('active', b.dataset.brush === tool));
+      const paintingOn = currentMode === 'niches' && ((aquariumSubMode === 'custom' && tool !== 'pan') || seedTool);
+      canvas.classList.toggle('seed-mode', paintingOn);
+    }
+    function updateAquariumPanelUI() {
+      document.querySelectorAll('[data-aqmode]').forEach((b) => b.classList.toggle('active', b.dataset.aqmode === aquariumSubMode));
+      const isCustom = aquariumSubMode === 'custom';
+      aquaPresetHint.classList.toggle('hidden', isCustom);
+      aquaBuilder.classList.toggle('hidden', !isCustom);
+      const showLabels = currentMode === 'niches' && !isCustom;
+      zoneBrightEl.classList.toggle('hidden', !showLabels);
+      zoneDimEl.classList.toggle('hidden', !showLabels);
+      setActiveBrush(isCustom && activeBrush === 'pan' ? 'lamp' : (isCustom ? activeBrush : 'pan'));
+    }
+    document.querySelectorAll('[data-aqmode]').forEach((b) => {
+      b.addEventListener('click', () => {
+        aquariumSubMode = b.dataset.aqmode;
+        if (currentMode === 'niches') {
+          sim.uploadEnv(buildEnv('niches'));
+          updateAquariumPanelUI();
+          showToast(aquariumSubMode === 'custom' ? 'Build Your Own · Pick a brush on the right' : 'Loaded Bright Shallows / Dim Depths preset');
+        }
+      });
+    });
+    document.querySelectorAll('.brush-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (seedTool) setSeedTool(false);
+        setActiveBrush(b.dataset.brush);
+      });
+    });
+    slBrushSize.addEventListener('input', (e) => {
+      brushRadius = Number(e.target.value);
+      valBrushSize.textContent = brushRadius.toFixed(2);
+    });
+    btnAquaClear.addEventListener('click', () => {
+      if (currentMode !== 'niches') return;
+      sim.uploadEnv(buildEnv('niches'));
+      showToast('Cleared painted terrain');
+    });
+
+    function buildEnv(mode) {
+      const env = new Float32Array(GRID_SIZE * GRID_SIZE * 4);
+      const ws = sim.worldSize;
+      const g = sim.activeGrid;
+      for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) env[i * 4 + 1] = 1.0;
+
+      if (mode === 'niches') {
+        // Maximal oval basin centered at (0.5, 0.5)
+        const cx = 0.5, cy = 0.5, rx = 0.48, ry = 0.46;
+        const isPreset = aquariumSubMode === 'preset';
+        for (let gy = 0; gy < g; gy++) {
+          const wy = ((gy + 0.5) / g) * ws;
+          for (let gx = 0; gx < g; gx++) {
+            const wx = ((gx + 0.5) / g) * ws;
+            const b = (gy * GRID_SIZE + gx) * 4;
+            const e = ((wx - cx) / rx) ** 2 + ((wy - cy) / ry) ** 2;
+            if (e > 1.0) {
+              env[b + 0] = Math.min(1.0, (e - 1.0) * 10.0 + 0.55);
+              env[b + 1] = 0.0;
+            } else if (isPreset) {
+              const t = Math.max(0, Math.min(1, (wx - (cx - 0.04)) / 0.08));
+              env[b + 1] = 2.05 * (1 - t) + 0.50 * t;
+              if (wx > cx + 0.02) {
+                const d1 = Math.hypot(wx - (cx + 0.25), wy - (cy - 0.19));
+                const d2 = Math.hypot(wx - (cx + 0.30), wy - cy);
+                const d3 = Math.hypot(wx - (cx + 0.25), wy - (cy + 0.19));
+                env[b + 2] = Math.min(1.0,
+                  Math.exp(-d1 * d1 / 0.0085) * 1.0 +
+                  Math.exp(-d2 * d2 / 0.0085) * 1.0 +
+                  Math.exp(-d3 * d3 / 0.0085) * 1.0
+                );
+                env[b + 3] = 0.32 * Math.min(1, (wx - (cx + 0.02)) / 0.08);
+              }
+            } else {
+              env[b + 0] = 0.0;
+              env[b + 1] = 1.0;
+              env[b + 2] = 0.0;
+              env[b + 3] = 0.0;
+            }
+          }
+        }
+      } else if (mode === 'armsrace') {
+        // Solid shrinking circular dish (clamped to safe minimum r >= 0.10 so fluid never explodes)
+        const cx = 0.5, cy = 0.5, r = arenaRadius;
+        for (let gy = 0; gy < g; gy++) {
+          const wy = ((gy + 0.5) / g) * ws;
+          for (let gx = 0; gx < g; gx++) {
+            const wx = ((gx + 0.5) / g) * ws;
+            const b = (gy * GRID_SIZE + gx) * 4;
+            const d = Math.hypot(wx - cx, wy - cy);
+            if (d > r) {
+              env[b + 0] = Math.min(1.0, (d - r) * 18.0 + 0.55);
+              env[b + 1] = 0.0;
+            } else {
+              env[b + 0] = 0.0;
+              env[b + 1] = 1.0;
+            }
+          }
+        }
+      }
+      return env;
+    }
+
+    function fitCamera() {
+      sim.center = [0.5, 0.5];
+      sim.zoom = MODES[currentMode].zoom;
+    }
+
+    async function loadMode(mode) {
+      currentMode = mode;
+      try { localStorage.setItem('neuralMatter_lastMode', mode); } catch {}
+      const cfg = MODES[mode];
+      document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+      document.querySelectorAll('.mode-sunbeam').forEach((el) => el.classList.toggle('hidden', mode !== 'sunbeam'));
+      document.querySelectorAll('.mode-niches').forEach((el) => el.classList.toggle('hidden', mode !== 'niches'));
+      document.querySelectorAll('.mode-armsrace').forEach((el) => el.classList.toggle('hidden', mode !== 'armsrace'));
+      btnSeed.innerHTML = mode === 'armsrace'
+        ? 'Seed'
+        : mode === 'niches'
+          ? 'Add Species <span class="kbd">Space</span>'
+          : 'Seed <span class="kbd">Space</span>';
+      btnMutate.innerHTML = mode === 'armsrace'
+        ? 'Mutate! <span class="kbd">Space</span>'
+        : 'Mutate! <span class="kbd">↑</span>';
+      if (mode !== 'niches' && seedTool) setSeedTool(false);
+      if (mode === 'armsrace') arenaRadius = 0.30;
+      setFeedHeld(false);
+      setStarveHeld(false);
+
+      sim.config.sunAbundance = mode === 'niches' ? aquariumSun : cfg.sun;
+      sim.config.mutationScale = mutateHeld ? 0.100 : (mode === 'niches' ? 0.018 : 0.0);
+
+      if (mode === 'sunbeam') {
+        sim.sunSpot.active = true;
+        sim.sunSpot.cx = 0.5;
+        sim.sunSpot.cy = 0.5;
+        sim.sunSpot.orbitR = 0.12;
+        sim.sunSpot.radius = 0.095;
+        sim.sunSpot.speed = 0;
+      } else {
+        sim.sunSpot.active = false;
+      }
+
+      sim.uploadEnv(buildEnv(mode));
+      sim.config.initialCount = 0;
+      sim.reset();
+      fitCamera();
+
+      if (mode === 'sunbeam') {
+        await startLapRun(true);
+      } else if (mode === 'niches') {
+        runActive = false;
+        hideBanner();
+        updateAquariumPanelUI();
+        // Seed 6 distinct clonal species across the maximal oval
+        const spots = [
+          [0.24, 0.34], [0.34, 0.54], [0.28, 0.68],
+          [0.68, 0.34], [0.74, 0.52], [0.66, 0.68],
+        ];
+        spots.forEach(([sx, sy], idx) => {
+          seedGenomeAt(makeRandomGenome(), sx, sy, 0.042, 85, idx * 85);
+        });
+        sim.stepOnly(140);
+      } else {
+        runActive = false;
+        hideBanner();
+        await startArenaMatch(arenaSubMode, true);
+      }
+      showToast(`Loaded ${cfg.name}`);
+      maybeShowModeModal(mode);
+    }
+
+    async function seedAquariumDrop() {
+      hideBanner();
+      // Pick a random point inside the maximal oval aquarium (rx=0.48, ry=0.46)
+      const ang = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random());
+      const wx = 0.5 + Math.cos(ang) * r * 0.39;
+      const wy = 0.5 + Math.sin(ang) * r * 0.37;
+      await sim.spewRandomAt(wx, wy, 0.045, 80);
+      if (aquariumSubMode === 'preset') {
+        showToast(wx < 0.5 ? 'Dropped new species in Bright Shallows' : 'Dropped new species in Dim Depths');
+      } else {
+        showToast('Dropped new species');
+      }
+    }
+
+    window.loadMode = loadMode;
+
+    function updatePlayBtn() {
+      btnPlay.innerHTML = sim.paused ? 'Play <span class="kbd">P</span>' : 'Pause <span class="kbd">P</span>';
+      btnPlay.classList.toggle('active', !sim.paused);
+    }
+    function togglePlay() { sim.paused = !sim.paused; updatePlayBtn(); }
+    function setTurbo(on) { turbo = on; btnTurbo.classList.toggle('active', turbo); }
+    async function extractMedianGenome() {
+      const snap = await sim._readParticlesSnapshot();
+      if (!snap) return null;
+      const pf = new Float32Array(snap.buf);
+      const pi = new Int32Array(snap.buf);
+      const stride = 200;
+      const sx = sim.sunSpot.x, sy = sim.sunSpot.y, sr = sim.sunSpot.radius * 1.35;
+      const bondedInBeam = [];
+      const anyAlive = [];
+      for (let i = 0; i < snap.aN; i++) {
+        const o = i * stride;
+        if (pf[o + 192] <= 0.10) continue;
+        anyAlive.push(o);
+        const d = Math.hypot(pf[o + 0] - sx, pf[o + 1] - sy);
+        const hasB = pi[o + 188] >= 0 || pi[o + 189] >= 0 || pi[o + 190] >= 0 || pi[o + 191] >= 0;
+        if (d <= sr && hasB) bondedInBeam.push(o);
+      }
+      const pool = bondedInBeam.length >= 3 ? bondedInBeam : anyAlive;
+      if (pool.length === 0) return null;
+      // Extract 180-float genomes and find the medoid (real cell closest to elementwise median)
+      const genomes = pool.map((o) => {
+        const g = new Float32Array(180);
+        for (let m = 0; m < 64; m++) { g[m] = pf[o + 12 + m]; g[64 + m] = pf[o + 76 + m]; }
+        for (let m = 0; m < 8; m++) g[128 + m] = pf[o + 140 + m];
+        for (let m = 0; m < 40; m++) g[136 + m] = pf[o + 148 + m];
+        g[176] = pf[o + 194]; g[177] = pf[o + 195]; g[178] = pf[o + 196]; g[179] = pf[o + 197];
+        return g;
+      });
+      const med = new Float32Array(180);
+      const col = new Float32Array(genomes.length);
+      const mid = genomes.length >> 1;
+      for (let m = 0; m < 180; m++) {
+        for (let k = 0; k < genomes.length; k++) col[k] = genomes[k][m];
+        col.sort();
+        med[m] = col[mid];
+      }
+      let bestG = genomes[0], bestDist = Infinity;
+      for (const g of genomes) {
+        let d = 0;
+        for (let m = 0; m < 180; m++) d += Math.abs(g[m] - med[m]);
+        if (d < bestDist) { bestDist = d; bestG = g; }
+      }
+      return Array.from(bestG, (v) => Math.round(v * 10000) / 10000);
+    }
+
+    function seedGenomeAt(genome, cx, cy, rad, count = 180, slotOffset = 0) {
+      const q = sim.device.queue;
+      const pOne = new ArrayBuffer(800);
+      const of = new Float32Array(pOne);
+      const oi = new Int32Array(pOne);
+      const ou = new Uint32Array(pOne);
+      for (let k = 0; k < count; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(Math.random()) * rad;
+        of.fill(0);
+        of[0] = cx + Math.cos(ang) * r;
+        of[1] = cy + Math.sin(ang) * r;
+        of[2] = (Math.random() * 2 - 1) * 0.01;
+        of[3] = (Math.random() * 2 - 1) * 0.01;
+        // Synchronized initial s0/s1 lock-and-key state so clonal cells bond immediately on contact
+        of[4] = 0.0; of[5] = 0.0; of[6] = 0.55; of[7] = 0.45;
+        of[8] = 0.55; of[9] = 0.55; of[10] = 0.55; of[11] = 0.55;
+        for (let m = 0; m < 64; m++) { of[12 + m] = genome[m]; of[76 + m] = genome[64 + m]; }
+        for (let m = 0; m < 8; m++) of[140 + m] = genome[128 + m];
+        for (let m = 0; m < 40; m++) of[148 + m] = genome[136 + m];
+        oi[188] = -1; oi[189] = -1; oi[190] = -1; oi[191] = -1;
+        of[192] = 0.85;
+        ou[193] = 1;
+        of[194] = genome[176] ?? 0.012;
+        of[195] = genome[177] ?? 0.16;
+        of[196] = genome[178] ?? 0;
+        of[197] = genome[179] ?? 1.0;
+        const slot = slotOffset + k;
+        q.writeBuffer(sim.particleBufs[0], slot * 800, pOne);
+        q.writeBuffer(sim.particleBufs[1], slot * 800, pOne);
+      }
+    }
+
+    function makeRandomGenome() {
+      const g = new Array(180);
+      for (let m = 0; m < 64; m++) { g[m] = (Math.random() * 2 - 1) * 0.55; g[64 + m] = (Math.random() * 2 - 1) * 0.55; }
+      for (let m = 0; m < 8; m++) g[128 + m] = (Math.random() * 2 - 1) * 0.45;
+      for (let m = 0; m < 32; m++) g[136 + m] = (Math.random() * 2 - 1) * 0.85;
+      for (let m = 0; m < 8; m++) g[168 + m] = (Math.random() * 2 - 1) * 1.2;
+      g[176] = 0.012; g[177] = 0.16;
+      g[178] = (Math.random() * 2 - 1) * 1.0;
+      g[179] = 0.6 + Math.random() * 1.0;
+      return g;
+    }
+
+    function mutateGenome(base, sigma = 0.22, pFlip = 0.35) {
+      return base.map((v, m) => {
+        if (m === 176 || m === 177) return v;
+        if (Math.random() > pFlip) return v;
+        const lim = m >= 136 && m < 176 ? 2.5 : (m >= 178 ? 2.0 : 1.6);
+        const nv = v + (Math.random() * 2 - 1) * sigma;
+        return m === 179 ? Math.max(0.2, Math.min(2.0, nv)) : Math.max(-lim, Math.min(lim, nv));
+      });
+    }
+
+    function seedRandomAt(cx, cy, rad, count = 120, slotOffset = 0) {
+      const q = sim.device.queue;
+      const pOne = new ArrayBuffer(800);
+      const of = new Float32Array(pOne);
+      const oi = new Int32Array(pOne);
+      const ou = new Uint32Array(pOne);
+      for (let k = 0; k < count; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(Math.random()) * rad;
+        of.fill(0);
+        of[0] = cx + Math.cos(ang) * r;
+        of[1] = cy + Math.sin(ang) * r;
+        of[2] = (Math.random() * 2 - 1) * 0.01;
+        of[3] = (Math.random() * 2 - 1) * 0.01;
+        for (let m = 0; m < 8; m++) of[4 + m] = (Math.random() * 2 - 1) * 0.25;
+        for (let m = 0; m < 64; m++) { of[12 + m] = (Math.random() * 2 - 1) * 0.55; of[76 + m] = (Math.random() * 2 - 1) * 0.55; }
+        for (let m = 0; m < 8; m++) of[140 + m] = (Math.random() * 2 - 1) * 0.45;
+        for (let m = 0; m < 32; m++) of[148 + m] = (Math.random() * 2 - 1) * 0.85;
+        for (let m = 0; m < 8; m++) of[180 + m] = (Math.random() * 2 - 1) * 1.2;
+        oi[188] = -1; oi[189] = -1; oi[190] = -1; oi[191] = -1;
+        of[192] = 0.85;
+        ou[193] = 1;
+        of[194] = 0.012;
+        of[195] = 0.16;
+        of[196] = (Math.random() * 2 - 1) * 1.0;
+        of[197] = 0.6 + Math.random() * 1.0;
+        const slot = slotOffset + k;
+        q.writeBuffer(sim.particleBufs[0], slot * 800, pOne);
+        q.writeBuffer(sim.particleBufs[1], slot * 800, pOne);
+      }
+    }
+
+    async function analyzeArenaUnity() {
+      const snap = await sim._readParticlesSnapshot();
+      if (!snap) return null;
+      const pf = new Float32Array(snap.buf);
+      const pi = new Int32Array(snap.buf);
+      const stride = 200;
+      let anyAlive = 0;
+      const bondedOffsets = [];
+      for (let i = 0; i < snap.aN; i++) {
+        const o = i * stride;
+        if (pf[o + 192] <= 0.12) continue;
+        anyAlive++;
+        if (pi[o + 188] >= 0 || pi[o + 189] >= 0 || pi[o + 190] >= 0 || pi[o + 191] >= 0) {
+          bondedOffsets.push(o);
+        }
+      }
+      if (bondedOffsets.length === 0) return { alive: anyAlive, bonded: 0, unityFrac: 0, medoid: null };
+      // Sample up to 96 live BONDED cells evenly for fast O(N) medoid & unity calculation
+      const step = Math.max(1, Math.floor(bondedOffsets.length / 96));
+      const genomes = [];
+      for (let idx = 0; idx < bondedOffsets.length && genomes.length < 96; idx += step) {
+        const o = bondedOffsets[idx];
+        const g = new Float32Array(180);
+        for (let m = 0; m < 64; m++) { g[m] = pf[o + 12 + m]; g[64 + m] = pf[o + 76 + m]; }
+        for (let m = 0; m < 8; m++) g[128 + m] = pf[o + 140 + m];
+        for (let m = 0; m < 40; m++) g[136 + m] = pf[o + 148 + m];
+        g[176] = pf[o + 194]; g[177] = pf[o + 195]; g[178] = pf[o + 196]; g[179] = pf[o + 197];
+        genomes.push(g);
+      }
+      // Find the largest similarity cluster (tight 0.08 radius so mutants & distinct species never merge!)
+      let bestG = genomes[0], bestCount = 0;
+      for (let a = 0; a < genomes.length; a++) {
+        let cnt = 0;
+        for (let b = 0; b < genomes.length; b++) {
+          if (genomeDist(genomes[a], genomes[b]) < 0.08) cnt++;
+        }
+        if (cnt > bestCount) { bestCount = cnt; bestG = genomes[a]; }
+      }
+      return {
+        alive: anyAlive,
+        bonded: bondedOffsets.length,
+        unityFrac: bestCount / genomes.length,
+        medoid: Array.from(bestG, (v) => Math.round(v * 10000) / 10000),
+      };
+    }
+
+    function updateArenaTabsUI() {
+      document.querySelectorAll('.arena-tab').forEach((b) => b.classList.toggle('active', b.dataset.amode === arenaSubMode));
+      if (arenaSubMode === 'training') {
+        btnArenaGo.classList.add('hidden');
+        arenaPhaseEl.textContent = 'Manual training · Reach 90% unity to win';
+      } else if (arenaSubMode === 'battle') {
+        btnArenaGo.classList.remove('hidden');
+        btnArenaGo.textContent = arenaMatchActive ? 'Restart Battle' : 'Start Battle';
+        btnArenaGo.classList.remove('warn');
+        arenaPhaseEl.textContent = arenaMatchActive ? 'Battle Royale · Storm closing!' : 'Pick up to 4 fighters & Start Battle';
+      } else {
+        btnArenaGo.classList.remove('hidden');
+        btnArenaGo.textContent = arenaMatchActive ? 'Restart Auto' : 'Start Auto';
+        btnArenaGo.classList.add('warn');
+        arenaPhaseEl.textContent = `Auto Round #${arenaRound} · ${autoChampion ? 'King of the Hill (4-way)' : 'Round 1 (Random Soup)'}`;
+      }
+      renderRoster();
+    }
+
+    async function startArenaMatch(subMode, skipReset = false) {
+      const myEp = ++arenaEpoch;
+      arenaSubMode = subMode;
+      arenaMatchActive = false;
+      arenaSteps = 0;
+      lastStandingMedoid = null;
+      hideBanner();
+      stUnity.textContent = '—';
+      stRound.textContent = String(arenaRound);
+
+      arenaRadius = (subMode === 'battle' || subMode === 'auto') ? 0.34 : 0.30;
+      sim.config.sunAbundance = arenaBaseSun;
+      sim.config.mutationScale = subMode === 'auto' ? 0.045 : (mutateHeld ? 0.100 : 0.0);
+      sim.uploadEnv(buildEnv('armsrace'));
+      if (!skipReset) {
+        sim.config.initialCount = 0;
+        sim.reset();
+      }
+      sim.zoom = (subMode === 'battle' || subMode === 'auto') ? 1.35 : MODES.armsrace.zoom;
+
+      if (subMode === 'training') {
+        seedRandomAt(0.5, 0.5, 0.21, 320, 0);
+      } else if (subMode === 'battle') {
+        // Pit the exact picked fighters densely & close enough to clash immediately!
+        const picked = arenaRoster.filter((f) => battleSelectedIds.has(f.id)).slice(0, 4);
+        if (picked.length === 0 && arenaRoster.length > 0) {
+          picked.push(...arenaRoster.slice(0, Math.min(4, arenaRoster.length)));
+        }
+        battleEntrants = [];
+        const totalCells = 600;
+        if (picked.length >= 2) {
+          const n = picked.length;
+          const per = Math.floor(totalCells / n);
+          const ringR = n === 2 ? 0.11 : 0.13;
+          const seedRad = n === 2 ? 0.095 : 0.085;
+          for (let c = 0; c < n; c++) {
+            const ang = (c / n) * Math.PI * 2 + (n === 4 ? Math.PI / 4 : 0);
+            const cx = 0.5 + Math.cos(ang) * ringR;
+            const cy = 0.5 + Math.sin(ang) * ringR;
+            seedGenomeAt(picked[c].genome, cx, cy, seedRad, per, c * per);
+            battleEntrants.push({ id: picked[c].id, name: picked[c].name, genome: picked[c].genome });
+          }
+        } else if (picked.length === 1) {
+          seedGenomeAt(picked[0].genome, 0.39, 0.50, 0.095, 300, 0);
+          battleEntrants.push({ id: picked[0].id, name: picked[0].name, genome: picked[0].genome });
+          seedRandomAt(0.61, 0.50, 0.095, 300, 300);
+          battleEntrants.push({ id: null, name: 'Random Challenger', genome: null });
+        } else {
+          const corners = [[0.40, 0.40], [0.60, 0.40], [0.40, 0.60], [0.60, 0.60]];
+          for (let c = 0; c < 4; c++) {
+            seedRandomAt(corners[c][0], corners[c][1], 0.08, 150, c * 150);
+            battleEntrants.push({ id: null, name: `Random #${c + 1}`, genome: null });
+          }
+        }
+      } else {
+        // Auto mode:
+        // Round 1 (no champ yet): pure random soup to discover the first viable fighter.
+        // Round 2+ (fair 4-way King-of-the-Hill, 150 cells each in 4 corners):
+        //   1) Reigning Champion
+        //   2) Distinct mutant of Champion (dist ~0.13 > 0.08 unity radius -> real hill-climbing!)
+        //   3) Brand-new cohesive clonal random species A
+        //   4) Brand-new cohesive clonal random species B
+        if (autoChampion) {
+          const entrants = [
+            autoChampion,
+            mutateGenome(autoChampion, 0.45, 0.58),
+            makeRandomGenome(),
+            makeRandomGenome(),
+          ];
+          const ringR = 0.13;
+          for (let c = 0; c < 4; c++) {
+            const ang = (c / 4) * Math.PI * 2 + Math.PI / 4;
+            const cx = 0.5 + Math.cos(ang) * ringR;
+            const cy = 0.5 + Math.sin(ang) * ringR;
+            seedGenomeAt(entrants[c], cx, cy, 0.085, 150, c * 150);
+          }
+        } else {
+          seedRandomAt(0.5, 0.5, 0.28, 600, 0);
+        }
+      }
+      if (myEp !== arenaEpoch) return;
+      arenaSteps = 0;
+      arenaMatchActive = true;
+      if (sim.paused) { sim.paused = false; updatePlayBtn(); }
+      updateArenaTabsUI();
+    }
+
+    document.querySelectorAll('.arena-tab').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (b.dataset.amode === 'auto' && arenaSubMode !== 'auto') arenaRound = 1;
+        startArenaMatch(b.dataset.amode);
+      });
+    });
+    btnArenaGo.addEventListener('click', () => startArenaMatch(arenaSubMode));
+
+    async function startLapRun(skipReset = false) {
+      const myEpoch = ++runEpoch;
+      runActive = false;
+      hideBanner();
+      if (!skipReset) {
+        const keepMut = sim.config.mutationScale;
+        sim.config.initialCount = 0;
+        sim.reset();
+        sim.sunSpot.speed = 0;
+        sim.config.mutationScale = keepMut;
+      }
+      sim.sunSpot.angle = 0;
+      sim.sunSpot.x = sim.sunSpot.cx + sim.sunSpot.orbitR;
+      sim.sunSpot.y = sim.sunSpot.cy;
+      runSteps = 0;
+      lapStartSteps = 0;
+      lapCount = 1;
+      comAngleUnwrapped = 0;
+      lastComAng = 0;
+      maxComAngle = 0;
+      stSteps.textContent = '0';
+      stLap.textContent = '0%';
+      const cx = sim.sunSpot.active ? sim.sunSpot.x : 0.5;
+      const cy = sim.sunSpot.active ? sim.sunSpot.y : 0.5;
+      const rad = sim.sunSpot.active ? 0.055 : 0.08;
+      if (selectedSeedGenome) {
+        seedGenomeAt(selectedSeedGenome, cx, cy, rad, 180, 0);
+        showToast(`Seeded ${selectedSeedLabel}`);
+      } else {
+        seedRandomAt(cx, cy, rad, 180, 0);
+      }
+      if (myEpoch !== runEpoch) return;
+      runSteps = 0;
+      runActive = (currentMode === 'sunbeam');
+    }
+
+    // ---- Camera Pan / Zoom & Continuous Seed / Terrain Paint ----
+    let panning = false, seeding = false, envPainting = false, lastX = 0, lastY = 0, lastSeedMs = 0;
+    function getActiveCanvasTool() {
+      if (seedTool) return 'seed';
+      if (currentMode === 'niches' && aquariumSubMode === 'custom' && activeBrush !== 'pan') return activeBrush;
+      return 'pan';
+    }
+    canvas.addEventListener('pointerdown', async (e) => {
+      const tool = e.button === 0 ? getActiveCanvasTool() : 'pan';
+      if (tool === 'seed') {
+        seeding = true;
+        lastSeedMs = performance.now();
+        const [wx, wy] = sim.screenToWorld(e.clientX, e.clientY);
+        await sim.spewRandomAt(wx, wy, 0.035, 36);
+        return;
+      }
+      if (tool !== 'pan') {
+        envPainting = true;
+        const [wx, wy] = sim.screenToWorld(e.clientX, e.clientY);
+        sim.paintEnv(wx, wy, brushRadius, tool, 0.72);
+        return;
+      }
+      panning = true; lastX = e.clientX; lastY = e.clientY;
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const tool = getActiveCanvasTool();
+      if (seeding && tool === 'seed') {
+        const now = performance.now();
+        if (now - lastSeedMs >= 70) {
+          lastSeedMs = now;
+          const [wx, wy] = sim.screenToWorld(e.clientX, e.clientY);
+          sim.spewRandomAt(wx, wy, 0.035, 28);
+        }
+        return;
+      }
+      if (envPainting && tool !== 'pan' && tool !== 'seed') {
+        const [wx, wy] = sim.screenToWorld(e.clientX, e.clientY);
+        sim.paintEnv(wx, wy, brushRadius, tool, 0.55);
+        return;
+      }
+      if (!panning) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      const rect = canvas.getBoundingClientRect();
+      const aspect = canvas.width / Math.max(1, canvas.height);
+      const ws = sim.worldSize;
+      sim.center[0] = Math.max(0, Math.min(ws, sim.center[0] - (dx / rect.width) * (aspect / sim.zoom)));
+      sim.center[1] = Math.max(0, Math.min(ws, sim.center[1] - (dy / rect.height) * (1 / sim.zoom)));
+    });
+    const endPan = () => { panning = false; seeding = false; envPainting = false; };
+    canvas.addEventListener('pointerup', endPan);
+    canvas.addEventListener('pointercancel', endPan);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      sim.zoom = Math.max(sim.getMinZoom(), Math.min(18.0, sim.zoom * Math.exp(-e.deltaY * 0.0014)));
+    }, { passive: false });
+
+    // ---- Controls Wiring ----
+    document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => loadMode(b.dataset.mode)));
+    btnPlay.addEventListener('click', togglePlay);
+    btnTurbo.addEventListener('click', () => setTurbo(!turbo));
+    btnSeed.addEventListener('click', () => {
+      if (currentMode === 'armsrace') {
+        sim.spewRandomAt(0.5, 0.5, arenaRadius * 0.72, 120);
+      } else if (currentMode === 'niches') {
+        seedAquariumDrop();
+      } else {
+        startLapRun();
+      }
+    });
+    document.getElementById('btn-reset').addEventListener('click', () => loadMode(currentMode));
+    selColor.addEventListener('change', (e) => { sim.colorMode = Number(e.target.value); });
+    function moveSunBy(dAng) {
+      if (!sim.sunSpot.active) return;
+      sim.sunSpot.angle += dAng;
+      sim.sunSpot.x = sim.sunSpot.cx + Math.cos(sim.sunSpot.angle) * sim.sunSpot.orbitR;
+      sim.sunSpot.y = sim.sunSpot.cy + Math.sin(sim.sunSpot.angle) * sim.sunSpot.orbitR;
+    }
+    let mutateHeld = false;
+    let feedHeld = false;
+    let starveHeld = false;
+    let arenaRadius = 0.30;
+    let lastArenaUploadMs = 0;
+    function resizeArenaBy(dR, force = false) {
+      if (currentMode !== 'armsrace') return;
+      const next = Math.max(0.09, Math.min(0.44, arenaRadius + dR));
+      if (Math.abs(next - arenaRadius) < 1e-5) return;
+      arenaRadius = next;
+      const now = performance.now();
+      if (force || now - lastArenaUploadMs >= 33) {
+        lastArenaUploadMs = now;
+        sim.uploadEnv(buildEnv('armsrace'));
+      }
+    }
+    function setMutateHeld(on) {
+      mutateHeld = on;
+      const baseMut = currentMode === 'niches' ? 0.018 : 0.0;
+      sim.config.mutationScale = on ? 0.100 : baseMut;
+      btnMutate.classList.toggle('mutating', on);
+    }
+    function updateArenaSun() {
+      if (currentMode !== 'armsrace') return;
+      if (feedHeld) sim.config.sunAbundance = 0.85;
+      else if (starveHeld) sim.config.sunAbundance = 0.0;
+      else sim.config.sunAbundance = arenaBaseSun;
+    }
+    function setFeedHeld(on) {
+      feedHeld = on;
+      if (on) { starveHeld = false; btnStarve.classList.remove('starving'); }
+      btnFeed.classList.toggle('feeding', on);
+      updateArenaSun();
+    }
+    function setStarveHeld(on) {
+      starveHeld = on;
+      if (on) { feedHeld = false; btnFeed.classList.remove('feeding'); }
+      btnStarve.classList.toggle('starving', on);
+      updateArenaSun();
+    }
+    btnMutate.addEventListener('pointerdown', (e) => { e.preventDefault(); setMutateHeld(true); });
+    const releaseMutate = () => setMutateHeld(false);
+    btnMutate.addEventListener('pointerup', releaseMutate);
+    btnMutate.addEventListener('pointerleave', releaseMutate);
+    btnMutate.addEventListener('pointercancel', releaseMutate);
+
+    btnFeed.addEventListener('pointerdown', (e) => { e.preventDefault(); setFeedHeld(true); });
+    const releaseFeed = () => setFeedHeld(false);
+    btnFeed.addEventListener('pointerup', releaseFeed);
+    btnFeed.addEventListener('pointerleave', releaseFeed);
+    btnFeed.addEventListener('pointercancel', releaseFeed);
+
+    btnStarve.addEventListener('pointerdown', (e) => { e.preventDefault(); setStarveHeld(true); });
+    const releaseStarve = () => setStarveHeld(false);
+    btnStarve.addEventListener('pointerup', releaseStarve);
+    btnStarve.addEventListener('pointerleave', releaseStarve);
+    btnStarve.addEventListener('pointercancel', releaseStarve);
+
+    btnExpand.addEventListener('pointerdown', (e) => { e.preventDefault(); heldKeys.add('ArrowUp'); btnExpand.classList.add('active'); resizeArenaBy(0.012, true); });
+    const releaseExpand = () => { heldKeys.delete('ArrowUp'); btnExpand.classList.remove('active'); };
+    btnExpand.addEventListener('pointerup', releaseExpand);
+    btnExpand.addEventListener('pointerleave', releaseExpand);
+    btnExpand.addEventListener('pointercancel', releaseExpand);
+
+    btnShrink.addEventListener('pointerdown', (e) => { e.preventDefault(); heldKeys.add('ArrowDown'); btnShrink.classList.add('active'); resizeArenaBy(-0.012, true); });
+    const releaseShrink = () => { heldKeys.delete('ArrowDown'); btnShrink.classList.remove('active'); };
+    btnShrink.addEventListener('pointerup', releaseShrink);
+    btnShrink.addEventListener('pointerleave', releaseShrink);
+    btnShrink.addEventListener('pointercancel', releaseShrink);
+
+    btnSunLeft.addEventListener('pointerdown', (e) => { e.preventDefault(); heldKeys.add('ArrowLeft'); btnSunLeft.classList.add('active'); moveSunBy(-0.015); });
+    const releaseSunLeft = () => { heldKeys.delete('ArrowLeft'); btnSunLeft.classList.remove('active'); };
+    btnSunLeft.addEventListener('pointerup', releaseSunLeft);
+    btnSunLeft.addEventListener('pointerleave', releaseSunLeft);
+    btnSunLeft.addEventListener('pointercancel', releaseSunLeft);
+
+    btnSunRight.addEventListener('pointerdown', (e) => { e.preventDefault(); heldKeys.add('ArrowRight'); btnSunRight.classList.add('active'); moveSunBy(0.015); });
+    const releaseSunRight = () => { heldKeys.delete('ArrowRight'); btnSunRight.classList.remove('active'); };
+    btnSunRight.addEventListener('pointerup', releaseSunRight);
+    btnSunRight.addEventListener('pointerleave', releaseSunRight);
+    btnSunRight.addEventListener('pointercancel', releaseSunRight);
+
+    const heldKeys = new Set();
+    window.addEventListener('keydown', (e) => {
+      if (modalOpen) {
+        if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          closeModeModal();
+        }
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (currentMode === 'armsrace') {
+          if (!mutateHeld) setMutateHeld(true);
+        } else if (currentMode === 'niches') {
+          if (!e.repeat) seedAquariumDrop();
+        } else if (!e.repeat) {
+          startLapRun();
+        }
+        return;
+      }
+      if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+        e.preventDefault();
+        if (currentMode === 'armsrace') {
+          if (!heldKeys.has(e.code)) {
+            heldKeys.add(e.code);
+            if (e.code === 'ArrowUp') btnExpand.classList.add('active');
+            else btnShrink.classList.add('active');
+            resizeArenaBy(e.code === 'ArrowUp' ? 0.012 : -0.012, true);
+          }
+          return;
+        }
+        if (e.code === 'ArrowUp' && !mutateHeld) setMutateHeld(true);
+        return;
+      }
+      if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+        e.preventDefault();
+        if (currentMode === 'armsrace') {
+          if (e.code === 'ArrowRight' && !feedHeld) setFeedHeld(true);
+          else if (e.code === 'ArrowLeft' && !starveHeld) setStarveHeld(true);
+          return;
+        }
+        if (!heldKeys.has(e.code)) {
+          heldKeys.add(e.code);
+          if (e.code === 'ArrowLeft') { btnSunLeft.classList.add('active'); moveSunBy(-0.015); }
+          else if (e.code === 'ArrowRight') { btnSunRight.classList.add('active'); moveSunBy(0.015); }
+        }
+        return;
+      }
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      const k = e.key.toLowerCase();
+      if (currentMode === 'armsrace') {
+        if (k === 'd' && !feedHeld) { setFeedHeld(true); return; }
+        if (k === 'a' && !starveHeld) { setStarveHeld(true); return; }
+        if (k === 'w') {
+          if (!heldKeys.has('ArrowUp')) { heldKeys.add('ArrowUp'); btnExpand.classList.add('active'); resizeArenaBy(0.012, true); }
+          return;
+        }
+        if (k === 's') {
+          if (!heldKeys.has('ArrowDown')) { heldKeys.add('ArrowDown'); btnShrink.classList.add('active'); resizeArenaBy(-0.012, true); }
+          return;
+        }
+      }
+      if (k === 'p') togglePlay();
+      else if (k === 't') setTurbo(!turbo);
+      else if (k === 'r') fitCamera();
+      else if (k === 'c' && currentMode === 'niches') setSeedTool(!seedTool);
+      else if (k === '?') openModeModal(currentMode);
+      else if (k === '1') loadMode('sunbeam');
+      else if (k === '2') loadMode('niches');
+      else if (k === '3') loadMode('armsrace');
+    });
+    window.addEventListener('keyup', (e) => {
+      heldKeys.delete(e.code);
+      const k = e.key.toLowerCase();
+      if (e.code === 'Space' && currentMode === 'armsrace') setMutateHeld(false);
+      if (e.code === 'ArrowUp' || (k === 'w' && currentMode === 'armsrace')) {
+        heldKeys.delete('ArrowUp');
+        btnExpand.classList.remove('active');
+        if (currentMode !== 'armsrace') setMutateHeld(false);
+      }
+      if (e.code === 'ArrowDown' || (k === 's' && currentMode === 'armsrace')) {
+        heldKeys.delete('ArrowDown');
+        btnShrink.classList.remove('active');
+      }
+      if ((e.code === 'ArrowRight' || k === 'd') && currentMode === 'armsrace') setFeedHeld(false);
+      if ((e.code === 'ArrowLeft' || k === 'a') && currentMode === 'armsrace') setStarveHeld(false);
+      if (e.code === 'ArrowLeft') btnSunLeft.classList.remove('active');
+      if (e.code === 'ArrowRight') btnSunRight.classList.remove('active');
+    });
+    window.addEventListener('blur', () => {
+      heldKeys.clear();
+      btnExpand.classList.remove('active');
+      btnShrink.classList.remove('active');
+      btnSunLeft.classList.remove('active');
+      btnSunRight.classList.remove('active');
+      setMutateHeld(false); setFeedHeld(false); setStarveHeld(false);
+    });
+    window.addEventListener('resize', () => sim.resize());
+
+    // ---- Boot (minimal M2-fast footprint: 1.0x1.0 ocean = 16K atoms, 128x128 fluid -> 4x faster Turbo!) ----
+    try {
+      sim.config.initialCount = 0;
+      sim.setWorldSize(1.0);
+      await sim.init();
+      sim.setWorldSize(1.0);
+      const savedMode = localStorage.getItem('neuralMatter_lastMode');
+      sim.paused = false;
+      updatePlayBtn();
+      setTurbo(true);
+      await loadMode(MODES[savedMode] ? savedMode : 'sunbeam');
+
+      let fpsFrames = 0, fpsLast = performance.now(), lastFrameMs = performance.now();
+      let turboSteps = 32, tick = 0, lastTelTime = -999;
+
+      const updateZoneLabels = () => {
+        if (currentMode !== 'niches' || aquariumSubMode !== 'preset') return;
+        const rect = canvas.getBoundingClientRect();
+        const aspect = canvas.width / Math.max(1, canvas.height);
+        const place = (el, wx, wy) => {
+          const ndcX = ((wx - sim.center[0]) * 2 * sim.zoom) / aspect;
+          const ndcY = (sim.center[1] - wy) * 2 * sim.zoom;
+          el.style.left = `${(ndcX * 0.5 + 0.5) * rect.width}px`;
+          el.style.top = `${(0.5 - ndcY * 0.5) * rect.height}px`;
+        };
+        place(zoneBrightEl, 0.27, 0.09);
+        place(zoneDimEl, 0.73, 0.09);
+      };
+
+      const loop = () => {
+        updateZoneLabels();
+        const frameNow = performance.now();
+        const frameDt = Math.min(frameNow - lastFrameMs, 100);
+        const dtSec = frameDt * 0.001;
+        lastFrameMs = frameNow;
+
+        // Smooth continuous arrow-key steering at full 60fps
+        if (heldKeys.size > 0) {
+          if (currentMode === 'armsrace') {
+            if (heldKeys.has('ArrowUp')) resizeArenaBy(0.16 * dtSec);
+            if (heldKeys.has('ArrowDown')) resizeArenaBy(-0.16 * dtSec);
+          } else {
+            if (heldKeys.has('ArrowLeft')) moveSunBy(-0.35 * dtSec);
+            if (heldKeys.has('ArrowRight')) moveSunBy(0.35 * dtSec);
+          }
+        }
+
+        if (turbo && !sim.paused) {
+          if (frameDt > 22 && turboSteps > 8) turboSteps = Math.max(8, Math.floor(turboSteps * 0.85));
+          else if (frameDt < 15 && turboSteps < 120) turboSteps = Math.min(120, turboSteps + 4);
+          sim.stepOnly(turboSteps);
+          sim.tickAndRender(0);
+          if (runActive) { runSteps += turboSteps; stSteps.textContent = runSteps.toLocaleString(); }
+          if (currentMode === 'armsrace' && arenaMatchActive) arenaSteps += turboSteps;
+        } else if (!sim.paused) {
+          sim.tickAndRender(2);
+          if (runActive) { runSteps += 2; stSteps.textContent = runSteps.toLocaleString(); }
+          if (currentMode === 'armsrace' && arenaMatchActive) arenaSteps += 2;
+        } else {
+          sim.tickAndRender(0);
+        }
+
+        // Battle / Auto 3-stage constant-light combat controller:
+        // 1) Boom (0..700): full dish (0.34) at constant Light
+        // 2) Shrink (700..4700): whole solid dish shrinks 0.34 -> 0.09 at constant Light
+        // 3) Final Brawl (4700..6500): tight dish (0.09) at constant Light -> largest bonded lineage wins!
+        if (currentMode === 'armsrace' && arenaMatchActive && !sim.paused && (arenaSubMode === 'battle' || arenaSubMode === 'auto')) {
+          const tag = arenaSubMode === 'auto' ? `Auto R${arenaRound}` : 'Battle';
+          sim.config.sunAbundance = arenaBaseSun;
+          if (arenaSteps < 700) {
+            if (arenaSubMode === 'auto') sim.config.mutationScale = 0.045;
+            arenaPhaseEl.textContent = `${tag} · Boom (${Math.round(arenaSteps / 7)}%)`;
+          } else if (arenaSteps < 4700) {
+            const p = (arenaSteps - 700) / 4000;
+            const targetR = 0.34 - p * (0.34 - 0.09);
+            if (arenaRadius - targetR > 0.002) resizeArenaBy(targetR - arenaRadius);
+            if (arenaSubMode === 'auto') sim.config.mutationScale = 0.008;
+            arenaPhaseEl.textContent = `${tag} · Shrinking (${Math.round(p * 100)}%)`;
+          } else {
+            if (arenaRadius > 0.091) resizeArenaBy(0.09 - arenaRadius, true);
+            const pBrawl = Math.min(1, (arenaSteps - 4700) / 1800);
+            if (arenaSubMode === 'auto') sim.config.mutationScale = 0.0;
+            arenaPhaseEl.textContent = `${tag} · Final Brawl (${Math.round(pBrawl * 100)}%)`;
+          }
+        }
+
+        tick++;
+        if (tick % 14 === 0) {
+          sim.readStats().then(() => {
+            document.getElementById('st-alive').textContent = String(sim.stats.alive);
+          });
+        }
+        // Sim-time-triggered telemetry
+        if (sim.simTime < lastTelTime || sim.simTime - lastTelTime >= 3.5) {
+          lastTelTime = sim.simTime;
+          const telEpoch = runEpoch;
+          sim.measureTelemetry().then((t) => {
+            if (!t) return;
+            document.getElementById('st-split').textContent = `${t.leftAlive} / ${t.rightAlive}`;
+            document.getElementById('st-bonds').textContent = String(t.bonds);
+
+            if (currentMode === 'sunbeam' && runActive && telEpoch === runEpoch) {
+              if (t.alive === 0 && runSteps > 120) {
+                runActive = false;
+                showExtinct();
+              } else if (t.alive >= 4) {
+                const comAng = Math.atan2(t.comY - sim.sunSpot.cy, t.comX - sim.sunSpot.cx);
+                let dAng = comAng - lastComAng;
+                while (dAng > Math.PI) dAng -= Math.PI * 2;
+                while (dAng < -Math.PI) dAng += Math.PI * 2;
+                comAngleUnwrapped += dAng;
+                lastComAng = comAng;
+                if (comAngleUnwrapped > maxComAngle) maxComAngle = comAngleUnwrapped;
+                const pct = Math.min(100, Math.max(0, Math.round((maxComAngle / (Math.PI * 2)) * 100)));
+                stLap.textContent = lapCount > 1 ? `L${lapCount} · ${pct}%` : `${pct}%`;
+
+                if (comAngleUnwrapped >= Math.PI * 2) {
+                  const lapSteps = runSteps - lapStartSteps;
+                  const completedLap = lapCount;
+                  comAngleUnwrapped -= Math.PI * 2;
+                  maxComAngle = Math.max(0, comAngleUnwrapped);
+                  lapStartSteps = runSteps;
+                  lapCount++;
+                  const isNewBest = bestSteps === null || lapSteps < bestSteps;
+                  if (isNewBest) {
+                    bestSteps = lapSteps;
+                    localStorage.setItem('neuralMatter_bestLapSteps', String(bestSteps));
+                    stBest.textContent = bestSteps.toLocaleString();
+                    showBanner(`NEW HIGH SCORE! ${lapSteps.toLocaleString()} steps`, `Lap ${completedLap} complete · Keep going for Lap ${lapCount}!`, false, 4000);
+                  } else {
+                    showBanner(`Lap ${completedLap} Complete! ${lapSteps.toLocaleString()} steps`, `Best: ${bestSteps.toLocaleString()} · Keep going for Lap ${lapCount}!`, false, 4000);
+                  }
+                  extractMedianGenome().then((g) => {
+                    if (!g) return;
+                    leaderboard.push({ steps: lapSteps, genome: g, ts: Date.now() });
+                    leaderboard.sort((a, b) => a.steps - b.steps);
+                    leaderboard = leaderboard.slice(0, 8);
+                    saveLeaderboard();
+                    renderLeaderboard();
+                  });
+                }
+              }
+            }
+          });
+        }
+        // Deathmatch Arena unity & win-condition check (every ~12 simTime)
+        if (currentMode === 'armsrace' && arenaMatchActive && (sim.simTime < lastUnityCheckTime || sim.simTime - lastUnityCheckTime >= 12.0)) {
+          lastUnityCheckTime = sim.simTime;
+          const myEp = arenaEpoch;
+          analyzeArenaUnity().then((u) => {
+            if (!u || myEp !== arenaEpoch || !arenaMatchActive) return;
+            const uPct = Math.round(u.unityFrac * 100);
+            stUnity.textContent = u.bonded > 0 ? `${uPct}%` : '0%';
+            if (u.medoid && u.bonded >= 2) lastStandingMedoid = u.medoid;
+
+            const finishBattle = (winGenome, pctLabel) => {
+              arenaMatchActive = false;
+              let winnerName = 'Challenger';
+              let bestD = 0.22;
+              for (const ent of battleEntrants) {
+                if (ent.genome) {
+                  const d = genomeDist(ent.genome, winGenome);
+                  if (d < bestD) { bestD = d; winnerName = ent.name; }
+                }
+              }
+              const f = addOrUpdateFighter(winGenome, winnerName, 1);
+              arenaRadius = 0.34;
+              sim.config.sunAbundance = arenaBaseSun;
+              sim.config.mutationScale = 0.0;
+              sim.uploadEnv(buildEnv('armsrace'));
+              sim.config.initialCount = 0;
+              sim.reset();
+              seedGenomeAt(winGenome, 0.5, 0.5, 0.055, 180, 0);
+              sim.stepOnly(220);
+              showBanner(`CHAMPION! ${f.name}`, `${pctLabel} · ${f.wins}W on Roster · Victory Showcase`, false, 6000);
+              updateArenaTabsUI();
+            };
+
+            const finishAuto = (winGenome) => {
+              arenaMatchActive = false;
+              autoChampion = winGenome;
+              const f = addOrUpdateFighter(winGenome, 'AutoChamp', 1);
+              const doneRound = arenaRound;
+              arenaRound++;
+              arenaRadius = 0.34;
+              sim.config.sunAbundance = arenaBaseSun;
+              sim.config.mutationScale = 0.0;
+              sim.uploadEnv(buildEnv('armsrace'));
+              sim.config.initialCount = 0;
+              sim.reset();
+              seedGenomeAt(winGenome, 0.5, 0.5, 0.055, 180, 0);
+              sim.stepOnly(220);
+              arenaPhaseEl.textContent = `Victory Showcase · ${f.name}`;
+              showBanner(`Round ${doneRound} Winner: ${f.name}`, `Victory Showcase · Next 4-way King-of-the-Hill starting shortly...`, false, 3400);
+              setTimeout(() => { if (currentMode === 'armsrace' && arenaSubMode === 'auto' && myEp === arenaEpoch) startArenaMatch('auto'); }, 3600);
+            };
+
+            if ((u.alive === 0 && arenaSteps > 200) || (u.bonded === 0 && arenaSteps > 600)) {
+              if (arenaSubMode === 'auto') {
+                const winG = lastStandingMedoid || autoChampion;
+                if (winG) {
+                  finishAuto(winG);
+                } else {
+                  arenaMatchActive = false;
+                  arenaRound++;
+                  showBanner(`Round ${arenaRound - 1} Extinct`, 'Starting next Auto round...', true, 2200);
+                  setTimeout(() => { if (currentMode === 'armsrace' && arenaSubMode === 'auto' && myEp === arenaEpoch) startArenaMatch('auto'); }, 1200);
+                }
+              } else if (arenaSubMode === 'battle') {
+                if (lastStandingMedoid) {
+                  finishBattle(lastStandingMedoid, 'Last organism standing');
+                } else {
+                  arenaMatchActive = false;
+                  showExtinct();
+                }
+              }
+              return;
+            }
+
+            if (arenaSubMode === 'training') {
+              if (u.bonded >= 10 && arenaSteps >= 700 && u.unityFrac >= 0.90 && u.medoid) {
+                arenaMatchActive = false;
+                const f = addOrUpdateFighter(u.medoid, 'Trained', 1);
+                showBanner(`WINNER! ${f.name}`, `${uPct}% bonded unity · Saved to Fighter Roster`, false, 5000);
+              }
+            } else if (arenaSubMode === 'battle') {
+              const ko = u.medoid && arenaSteps >= 3500 && u.bonded >= 6 && u.unityFrac >= 0.90;
+              const decision = u.medoid && arenaSteps >= 6500 && u.bonded >= 2;
+              if (ko) finishBattle(u.medoid, `KO · ${uPct}% bonded share`);
+              else if (decision) finishBattle(u.medoid, `Decision · ${uPct}% bonded share`);
+            } else if (arenaSubMode === 'auto') {
+              const ko = u.medoid && arenaSteps >= 3500 && u.bonded >= 6 && u.unityFrac >= 0.90;
+              const decision = u.medoid && arenaSteps >= 6500 && u.bonded >= 2;
+              if (ko || decision) finishAuto(u.medoid);
+            }
+          });
+        }
+
+        if ((currentMode === 'niches' && tick % 45 === 0) || (!turbo && tick % 75 === 0)) {
+          sim.analyzeOrganisms().then(() => {
+            const o = sim.orgStats;
+            document.getElementById('st-orgs').textContent = String(o.count);
+            document.getElementById('st-species').textContent = String(sim.speciesStats.count);
+            document.getElementById('st-largest').textContent = o.largest > 0 ? `${o.largest}c` : '—';
+          });
+        }
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    } catch (err) {
+      showError(err.message || String(err));
+      console.error(err);
+    }
+  </script>
+</body>
+</html>
